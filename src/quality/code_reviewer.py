@@ -48,29 +48,23 @@ class CodeReviewer:
 
         Returns:
             List of issues found in the file
+
+        Raises if the review could not be completed, so a lost review is never
+        mistaken for a clean one.
         """
-        try:
-            with open(file_path, 'r', encoding='utf-8') as f:
-                code = f.read()
+        with open(file_path, 'r', encoding='utf-8') as f:
+            code = f.read()
 
-            prompt = self.prompts.review_code_prompt(code, str(file_path))
-            system_prompt = self.prompts.code_review_system_prompt()
+        response = self.llm.generate(
+            prompt=self.prompts.review_code_prompt(code, str(file_path)),
+            system_prompt=self.prompts.code_review_system_prompt(),
+            temperature=0.3,
+            max_tokens=2048
+        )
 
-            response = self.llm.generate(
-                prompt=prompt,
-                system_prompt=system_prompt,
-                temperature=0.3,
-                max_tokens=2048
-            )
-
-            # Parse response
-            issues = self._parse_review_response(response)
-            logger.info(f"Reviewed {file_path}: found {len(issues)} issues")
-
-            return issues
-        except Exception as e:
-            logger.error(f"Error reviewing file {file_path}: {e}")
-            return []
+        issues = self._parse_review_response(response)
+        logger.info(f"Reviewed {file_path}: found {len(issues)} issues")
+        return issues
 
     def _parse_review_response(self, response: str) -> List[Dict[str, Any]]:
         """Parse LLM review response"""
@@ -86,7 +80,8 @@ class CodeReviewer:
             response = response.strip()
 
             issues = json.loads(response)
-            return issues if isinstance(issues, list) else []
-        except json.JSONDecodeError:
-            logger.warning("Failed to parse review response as JSON")
-            return []
+        except json.JSONDecodeError as e:
+            raise ValueError(f"review reply is not valid JSON: {e}") from e
+        if not isinstance(issues, list):
+            raise ValueError("review reply is not a JSON list of issues")
+        return issues

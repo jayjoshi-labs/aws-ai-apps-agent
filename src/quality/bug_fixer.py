@@ -4,7 +4,7 @@ Automated bug fixing using LLM.
 
 from typing import List, Dict, Any
 from pathlib import Path
-from src.llm.client import LLMClient
+from src.llm.client import LLMClient, TruncatedReplyError
 from src.llm.prompts import BugFixPrompts
 from src.utils.logger import get_logger
 from src.utils.code_checks import extract_python, python_problem
@@ -65,11 +65,16 @@ class BugFixer:
             for issue in issues:
                 prompt = self.prompts.fix_bug_prompt(code, issue)
 
-                fixed_code = self.llm.generate(
-                    prompt=prompt,
-                    temperature=0.2,
-                    max_tokens=self.max_tokens
-                )
+                try:
+                    fixed_code = self.llm.generate(
+                        prompt=prompt,
+                        temperature=0.2,
+                        max_tokens=self.max_tokens
+                    )
+                except TruncatedReplyError as e:
+                    # Skip this issue but keep the fixes already made.
+                    logger.warning(f"No fix for '{issue.get('issue', '')[:60]}' in {file_path}: {e}")
+                    continue
 
                 fixed_code = extract_python(fixed_code)
                 problem = python_problem(fixed_code, code)

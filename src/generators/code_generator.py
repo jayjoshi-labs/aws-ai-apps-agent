@@ -2,12 +2,15 @@
 Generate complete application code including Python files, requirements, and configs.
 """
 
+import json
+import shlex
 from typing import Dict, Any
 from pathlib import Path
 from src.llm.client import LLMClient
 from src.llm.prompts import CodeGenerationPrompts
 from src.utils.logger import get_logger
 from src.utils.code_checks import extract_python, python_problem
+from src.utils.naming import slugify, stack_name
 
 logger = get_logger(__name__)
 
@@ -86,6 +89,8 @@ class CodeGenerator:
 
         # 6. AWS CloudFormation template
         cfn = batch_results.get("cloudformation", "")
+        if not cfn:
+            logger.warning(f"No CloudFormation template for {idea['name']}, writing a placeholder")
         files['aws/cloudformation/template.yaml'] = self._extract_yaml_block(cfn) if cfn else self._generate_fallback_cloudformation(idea)
 
         # 7. Deployment script (no LLM needed)
@@ -209,7 +214,7 @@ class CodeGenerator:
 
 set -e
 
-echo "Deploying {idea['name']} to AWS..."
+echo {shlex.quote(f"Deploying {idea['name']} to AWS...")}
 
 # Set AWS region
 export AWS_REGION=${{AWS_REGION:-us-east-1}}
@@ -217,7 +222,7 @@ export AWS_REGION=${{AWS_REGION:-us-east-1}}
 # Deploy CloudFormation stack
 aws cloudformation deploy \\
     --template-file cloudformation/template.yaml \\
-    --stack-name {self._slugify(idea['name'])} \\
+    --stack-name {stack_name(idea['name'])} \\
     --capabilities CAPABILITY_IAM \\
     --region $AWS_REGION
 
@@ -244,10 +249,6 @@ echo "Deployment complete!"
                 return text[start:end].strip()
 
         return text.strip()
-
-    def _slugify(self, text: str) -> str:
-        """Convert text to URL-friendly slug"""
-        return text.lower().replace(' ', '-').replace('_', '-')
 
     def _generate_fallback_readme(self, idea: Dict[str, Any]) -> str:
         """Generate fallback README"""
@@ -315,7 +316,7 @@ MIT
     def _generate_fallback_cloudformation(self, idea: Dict[str, Any]) -> str:
         """Generate fallback CloudFormation template"""
         return f"""AWSTemplateFormatVersion: '2010-09-09'
-Description: CloudFormation template for {idea['name']}
+Description: {json.dumps(f"CloudFormation template for {idea['name']}")}
 
 Parameters:
   Environment:
@@ -329,7 +330,7 @@ Resources:
   AppLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
-      LogGroupName: !Sub '/{idea['name'].lower().replace(' ', '-')}'
+      LogGroupName: /{slugify(idea['name'])}
       RetentionInDays: 7
 
 Outputs:
