@@ -85,6 +85,34 @@ class TestCreateLLMClient(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     client.generate("hi")
 
+    @staticmethod
+    def _reply(content, finish_reason):
+        reply = mock.MagicMock()
+        reply.choices[0].message.content = content
+        reply.choices[0].finish_reason = finish_reason
+        return reply
+
+    def test_cut_off_reply_is_retried_with_larger_limit(self):
+        from src.llm.client import create_llm_client
+        client = create_llm_client("openrouter", "key", "m")
+        replies = [self._reply("par", "length"), self._reply("whole", "stop")]
+        with mock.patch.object(client.client.chat.completions, "create", side_effect=replies) as create:
+            self.assertEqual(client.generate("hi", max_tokens=2048), "whole")
+        self.assertEqual([c.kwargs["max_tokens"] for c in create.call_args_list], [2048, 8192])
+
+    def test_reply_still_cut_off_raises(self):
+        from src.llm.client import TruncatedReplyError, create_llm_client
+        client = create_llm_client("openrouter", "key", "m")
+        cut = self._reply("par", "length")
+        for limit, calls in ((30000, [30000, 65536]), (65536, [65536])):
+            with mock.patch.object(client.client.chat.completions, "create", return_value=cut) as create:
+                with self.assertRaises(TruncatedReplyError):
+                    client.generate("hi", max_tokens=limit)
+            self.assertEqual([c.kwargs["max_tokens"] for c in create.call_args_list], calls)
+        with mock.patch.object(client.client.chat.completions, "create", side_effect=[cut, ValueError("too big")]):
+            with self.assertRaises(TruncatedReplyError):
+                client.generate("hi", max_tokens=2048)
+
     def test_provider_rejection_logs_upstream_reason(self):
         import httpx2 as httpx
         from openai import BadRequestError, OpenAI

@@ -36,6 +36,15 @@ PROVIDER_PRESETS = {
 }
 
 
+# A cut-off reply is retried once with this many times the budget, up to the ceiling.
+CUTOFF_RETRY_FACTOR = 4
+CUTOFF_RETRY_CEILING = 65536
+
+
+class TruncatedReplyError(RuntimeError):
+    """The model hit its token limit before finishing, even after a retry with a higher one."""
+
+
 def _provider_error_detail(error: Exception) -> str:
     """
     Describe why the provider rejected a request. OpenRouter's own message is just
@@ -161,31 +170,48 @@ class OpenAICompatibleClient(LLMClient):
         if self.min_max_tokens:
             max_tokens = max(max_tokens, self.min_max_tokens)
 
+        choice = self._request(full_messages, temperature, max_tokens)
+        if choice.finish_reason == "length":
+            larger = min(max_tokens * CUTOFF_RETRY_FACTOR, CUTOFF_RETRY_CEILING)
+            if larger > max_tokens:
+                logger.warning(
+                    f"Response from {self.model} was cut off at max_tokens={max_tokens}, "
+                    f"retrying with {larger}"
+                )
+                try:
+                    choice = self._request(full_messages, temperature, larger)
+                except Exception as e:
+                    # The larger budget can exceed what the model or provider allows.
+                    raise TruncatedReplyError(
+                        f"Reply was cut off at max_tokens={max_tokens} and the retry with {larger} failed: {e}"
+                    ) from e
+                max_tokens = larger
+        if choice.finish_reason == "length":
+            raise TruncatedReplyError(
+                f"Reply was cut off at max_tokens={max_tokens}; "
+                "raise LLM_MAX_TOKENS or lower LLM_REASONING_EFFORT"
+            )
+        return choice.message.content or ""
+
+    def _request(self, messages: List[Dict[str, str]], temperature: float, max_tokens: int):
+        """Send one chat request and return its first choice, retrying replies that have none."""
         try:
             for attempt in range(self.empty_reply_retries + 1):
                 response = self.client.chat.completions.create(
                     model=self.model,
-                    messages=full_messages,
+                    messages=messages,
                     temperature=temperature,
                     max_tokens=max_tokens,
                     extra_body=self.extra_body
                 )
                 # Some providers (e.g. OpenRouter free models) occasionally answer 200 with no choices.
                 if response.choices:
-                    break
+                    return response.choices[0]
                 if attempt == self.empty_reply_retries:
                     raise RuntimeError(f"{self.model} returned an empty reply {attempt + 1} times")
                 wait = 5 * (attempt + 1)
                 logger.warning(f"Empty reply from {self.model}, retrying in {wait}s")
                 time.sleep(wait)
-
-            choice = response.choices[0]
-            if choice.finish_reason == "length":
-                logger.warning(
-                    f"Response from {self.model} was cut off at max_tokens={max_tokens}; "
-                    "raise LLM_MAX_TOKENS or lower LLM_REASONING_EFFORT"
-                )
-            return choice.message.content or ""
         except Exception as e:
             logger.error(f"LLM API error ({self.model}): {e}")
             detail = _provider_error_detail(e)

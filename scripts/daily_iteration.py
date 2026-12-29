@@ -14,7 +14,7 @@ from datetime import datetime
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.config import Config
-from src.llm.client import create_llm_client
+from src.llm.client import create_llm_client, TruncatedReplyError
 from src.github.client import GitHubClient
 from src.generators.idea_generator import IdeaGenerator
 from src.generators.code_generator import CodeGenerator
@@ -25,6 +25,7 @@ from src.state.state_manager import StateManager
 from src.state.app_registry import AppRegistry
 from src.utils.logger import get_logger, setup_logging
 from src.utils.file_operations import write_files_to_disk
+from src.utils.naming import slugify
 
 logger = get_logger(__name__)
 
@@ -72,7 +73,8 @@ class DailyIterator:
             'new_apps': [],
             'bugs_fixed': [],
             'improvements': [],
-            'docs_updated': []
+            'docs_updated': [],
+            'failed_reviews': []
         }
 
         mode = os.getenv('ITERATION_MODE', 'auto') or 'auto'
@@ -106,7 +108,9 @@ class DailyIterator:
             # 2. Fix bugs in existing apps
             if existing_apps and should_run('bug_fixes'):
                 logger.info("Reviewing and fixing bugs...")
-                iteration_summary['bugs_fixed'] = self._fix_bugs(existing_apps)
+                iteration_summary['bugs_fixed'] = self._fix_bugs(
+                    existing_apps, iteration_summary['failed_reviews']
+                )
             else:
                 logger.info("Skipping bug fixes today")
 
@@ -137,6 +141,8 @@ class DailyIterator:
         logger.info(f"LLM provider: {llm.provider}, model: {getattr(self.llm, 'model', llm.model)}")
         try:
             self.llm.generate("Reply with OK.", max_tokens=200)
+        except TruncatedReplyError as e:
+            logger.warning(f"LLM check reply was cut off, but the model is reachable: {e}")
         except Exception as e:
             raise RuntimeError(
                 f"LLM check failed ({llm.provider}): {e}. "
@@ -169,7 +175,7 @@ class DailyIterator:
                 files = self.code_gen.generate_app(idea, category, target_path)
 
                 # Write files to disk
-                app_path = target_path / category / self._slugify(idea['name'])
+                app_path = target_path / category / slugify(idea['name'])
                 write_files_to_disk(app_path, files)
 
                 # Register app
@@ -211,8 +217,8 @@ class DailyIterator:
             })
         return apps
 
-    def _fix_bugs(self, apps: List[Dict[str, str]]) -> List[str]:
-        """Fix bugs in existing applications"""
+    def _fix_bugs(self, apps: List[Dict[str, str]], failed_reviews: List[str]) -> List[str]:
+        """Fix bugs in existing applications; apps that could not be checked go in `failed_reviews`"""
         bugs_fixed = []
         target_path = self.config.github.target_repo_path
         apps_to_review = random.sample(apps, min(self.config.generation.bug_fixes.count, len(apps)))
@@ -234,6 +240,7 @@ class DailyIterator:
                         logger.info(f"✅ Fixed {len(fixes)} bugs in {app['name']}")
             except Exception as e:
                 logger.error(f"Failed to review/fix {app.get('name', 'unknown')}: {e}")
+                failed_reviews.append(f"{app.get('name', 'unknown')}: {e}")
 
         return bugs_fixed
 
@@ -362,6 +369,9 @@ class DailyIterator:
 ## Bugs Fixed ({len(summary['bugs_fixed'])})
 {self._format_list(summary['bugs_fixed'])}
 
+## Failed Reviews ({len(summary['failed_reviews'])})
+{self._format_list(summary['failed_reviews'])}
+
 ## Improvements ({len(summary['improvements'])})
 {self._format_list(summary['improvements'])}
 
@@ -384,10 +394,6 @@ class DailyIterator:
         if not items:
             return "*None*"
         return '\n'.join(f"- {item}" for item in items)
-
-    def _slugify(self, text: str) -> str:
-        """Convert text to slug"""
-        return text.lower().replace(' ', '-').replace('_', '-')
 
 
 if __name__ == '__main__':

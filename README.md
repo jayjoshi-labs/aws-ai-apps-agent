@@ -89,6 +89,7 @@ Reasoning models (e.g. `gpt-oss`, Nemotron) spend part of the reply budget think
 - `LLM_REASONING_EFFORT`: `low` by default for OpenRouter and Groq's `gpt-oss`; `medium`, `high` or `off`.
 - `LLM_MAX_TOKENS`: minimum reply length for every request (review, fix, enhancement, new app). Leave unset for
   normal models; set e.g. `16384` for reasoning models, or when the log warns that a response was cut off.
+  A cut-off reply is retried once with 4x the limit (up to 65536) before that step is reported as failed.
   Keep it within your provider's per-minute token limit (Groq's free tier allows about 8K per minute).
 
 **GitHub Personal Access Token:**
