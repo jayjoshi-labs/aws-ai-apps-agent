@@ -29,8 +29,7 @@ class TestGenerationConfig(unittest.TestCase):
     def test_defaults(self):
         with mock.patch.dict(os.environ, {}, clear=True):
             gen = Config()._load_generation_config()
-        self.assertTrue(gen.new_apps.runs_on(0))
-        self.assertFalse(gen.new_apps.runs_on(1))
+        self.assertFalse(any(gen.new_apps.runs_on(d) for d in range(7)))  # off unless enabled
         self.assertTrue(all(gen.bug_fixes.runs_on(d) for d in range(7)))
         self.assertTrue(all(gen.improvements.runs_on(d) for d in range(7)))
 
@@ -42,6 +41,9 @@ class TestGenerationConfig(unittest.TestCase):
         self.assertEqual(gen.improvements.count, 2)
         self.assertFalse(gen.improvements.runs_on(6))
         self.assertFalse(gen.bug_fixes.runs_on(0))
+        self.assertFalse(gen.new_apps.runs_on(0))
+        with mock.patch.dict(os.environ, {"NEW_APPS_PER_RUN": "1", "NEW_APPS_DAYS": ""}, clear=True):
+            gen = Config()._load_generation_config()
         self.assertTrue(gen.new_apps.runs_on(0))  # empty var falls back to default
 
 

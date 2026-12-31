@@ -1,6 +1,6 @@
 # 🤖 AWS AI Apps Automation Agent
 
-An automated GitHub agent that creates and maintains a curated collection of AI applications built with AWS services. This system generates new applications daily, reviews and fixes bugs in existing apps, and keeps documentation up-to-date—all automatically.
+An automated GitHub agent that creates and maintains a curated collection of AI applications built with AWS services. This system reviews, fixes and improves existing apps daily, can generate new applications (off by default), and keeps documentation up-to-date—all automatically.
 
 ## 🌟 Overview
 
@@ -214,7 +214,7 @@ Each daily task has a per-run count and a day schedule. Set these as repository 
 
 | Task | Count variable | Days variable | Default |
 |---|---|---|---|
-| New apps | `NEW_APPS_PER_RUN` | `NEW_APPS_DAYS` | 1 app on `mon` |
+| New apps | `NEW_APPS_PER_RUN` | `NEW_APPS_DAYS` | off; set `NEW_APPS_PER_RUN` to `1` or more to turn on (then `mon`) |
 | Bug fixes | `BUG_FIXES_PER_RUN` | `BUG_FIXES_DAYS` | 1 app `daily` |
 | Enhancements | `IMPROVEMENTS_PER_RUN` | `IMPROVEMENTS_DAYS` | 1 app `daily` |
 

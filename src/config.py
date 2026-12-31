@@ -73,7 +73,7 @@ class TaskSchedule:
 @dataclass
 class GenerationConfig:
     """Generation behavior configuration"""
-    new_apps: TaskSchedule = field(default_factory=lambda: TaskSchedule(1, parse_days('mon')))
+    new_apps: TaskSchedule = field(default_factory=lambda: TaskSchedule(0, parse_days('mon')))
     bug_fixes: TaskSchedule = field(default_factory=lambda: TaskSchedule(1, parse_days('daily')))
     improvements: TaskSchedule = field(default_factory=lambda: TaskSchedule(1, parse_days('daily')))
     preferred_frameworks: list = field(default_factory=list)
@@ -118,7 +118,7 @@ class Config:
             )
 
         return GenerationConfig(
-            new_apps=schedule('NEW_APPS', '1', 'mon'),
+            new_apps=schedule('NEW_APPS', '0', 'mon'),
             bug_fixes=schedule('BUG_FIXES', '1', 'daily'),
             improvements=schedule('IMPROVEMENTS', '1', 'daily')
         )

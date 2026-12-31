@@ -7,7 +7,7 @@ on:
   workflow_dispatch:  # Allow manual triggering
     inputs:
       mode:
-        description: 'What to run now (scheduled runs follow the day schedules)'
+        description: 'What to run now (scheduled runs follow the day schedules; new apps need NEW_APPS_PER_RUN)'
         required: false
         default: 'all'
         type: choice
